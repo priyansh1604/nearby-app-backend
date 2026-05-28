@@ -1,0 +1,252 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum PostType {
+  discussion
+  meetup
+  recommendation
+  help
+}
+
+enum GroupRole {
+  ADMIN
+  MEMBER
+}
+
+enum MeetupCategory {
+  Sports
+  Study
+  Gaming
+  Fitness
+  Food
+}
+
+enum NotificationType {
+  like
+  comment
+  join
+  message
+  follow
+}
+
+model User {
+  id               String                @id @default(uuid()) @db.Uuid
+  firebaseUid      String                @unique @map("firebase_uid") @db.VarChar(128)
+  phoneNumber      String                @unique @map("phone_number") @db.VarChar(20)
+  name             String?               @db.VarChar(100)
+  handle           String?               @unique @db.VarChar(30)
+  bio              String?               @db.Text
+  avatar           String?               @db.Text
+  coverImage       String?               @map("cover_image") @db.Text
+  location         String?               @db.VarChar(150)
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+
+  posts            Post[]
+  likes            PostLike[]
+  comments         PostComment[]
+  bookmarks        PostBookmark[]
+  groupMemberships GroupMember[]
+  hostedMeetups    Meetup[]              @relation("HostedMeetups")
+  meetupRSVPs      MeetupAttendee[]
+  chatRooms        ChatRoomParticipant[]
+  sentMessages     Message[]
+  notifications    Notification[]        @relation("ReceivedNotifications")
+  triggeredEvents  Notification[]        @relation("TriggeredNotifications")
+
+  @@index([location])
+  @@map("users")
+}
+
+model Post {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  type      PostType
+  text      String         @db.VarChar(500)
+  image     String?        @db.Text
+  location  String         @db.VarChar(150)
+  radiusKm  Float          @default(2.0) @map("radius_km")
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes     PostLike[]
+  comments  PostComment[]
+  bookmarks PostBookmark[]
+
+  @@index([userId])
+  @@index([location, createdAt(sort: Desc)])
+  @@map("posts")
+}
+
+model PostLike {
+  id        String   @id @default(uuid()) @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("post_likes")
+}
+
+model PostComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  text      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt(sort: Asc)])
+  @@map("post_comments")
+}
+
+model PostBookmark {
+  id        String   @id @default(uuid()) @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("post_bookmarks")
+}
+
+model Group {
+  id          String        @id @default(uuid()) @db.Uuid
+  name        String        @db.VarChar(100)
+  cover       String        @db.Text
+  description String        @db.Text
+  location    String        @db.VarChar(150)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  members     GroupMember[]
+  chatRooms   ChatRoom[]
+
+  @@index([location])
+  @@map("groups")
+}
+
+model GroupMember {
+  id        String    @id @default(uuid()) @db.Uuid
+  groupId   String    @map("group_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  role      GroupRole @default(MEMBER)
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  group     Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@map("group_members")
+}
+
+model Meetup {
+  id           String           @id @default(uuid()) @db.Uuid
+  title        String           @db.VarChar(150)
+  category     MeetupCategory
+  description  String           @db.Text
+  image        String           @db.Text
+  eventDate    DateTime         @map("event_date")
+  location     String           @db.VarChar(250)
+  hostId       String           @map("host_id") @db.Uuid
+  maxAttendees Int              @default(10) @map("max_attendees")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  host         User             @relation("HostedMeetups", fields: [hostId], references: [id], onDelete: Cascade)
+  attendees    MeetupAttendee[]
+
+  @@index([eventDate])
+  @@index([category])
+  @@map("meetups")
+}
+
+model MeetupAttendee {
+  id        String   @id @default(uuid()) @db.Uuid
+  meetupId  String   @map("meetup_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  meetup    Meetup   @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetupId, userId])
+  @@map("meetup_attendees")
+}
+
+model ChatRoom {
+  id           String                @id @default(uuid()) @db.Uuid
+  name         String?               @db.VarChar(100)
+  avatar       String?               @db.Text
+  isGroup      Boolean               @default(false) @map("is_group")
+  groupId      String?               @map("group_id") @db.Uuid
+  createdAt    DateTime              @default(now()) @map("created_at")
+  updatedAt    DateTime              @updatedAt @map("updated_at")
+
+  group        Group?                @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  participants ChatRoomParticipant[]
+  messages     Message[]
+
+  @@map("chat_rooms")
+}
+
+model ChatRoomParticipant {
+  id         String   @id @default(uuid()) @db.Uuid
+  roomId     String   @map("room_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  joinedAt   DateTime @default(now()) @map("joined_at")
+  lastReadAt DateTime @default(now()) @map("last_read_at")
+
+  room       ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@map("chat_room_participants")
+}
+
+model Message {
+  id        String   @id @default(uuid()) @db.Uuid
+  roomId    String   @map("room_id") @db.Uuid
+  senderId  String   @map("sender_id") @db.Uuid
+  text      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  room      ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt(sort: Desc)])
+  @@map("messages")
+}
+
+model Notification {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  type          NotificationType
+  triggerUserId String           @map("trigger_user_id") @db.Uuid
+  text          String           @db.VarChar(255)
+  referenceId   String?          @map("reference_id") @db.VarChar(128)
+  read          Boolean          @default(false)
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  user          User             @relation("ReceivedNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  triggerUser   User             @relation("TriggeredNotifications", fields: [triggerUserId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt(sort: Desc)])
+  @@map("notifications")
+}
